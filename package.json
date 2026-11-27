@@ -7,12 +7,13 @@
     "backend"
   ],
   "scripts": {
-    "dev": "concurrently -k -n api,web -c magenta,cyan \"npm:dev:api\" \"npm:dev:web\"",
+    "dev": "concurrently -k -n mongo,api,web -c yellow,magenta,cyan \"npm:dev:mongo\" \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:mongo": "npm run mongo --workspace backend",
     "dev:api": "npm run dev --workspace backend",
     "dev:web": "npm run dev --workspace frontend",
+    "seed": "npm run seed --workspace backend",
     "build": "npm run build --workspace frontend",
-    "start": "npm run start --workspace backend",
-    "typecheck": "npm run typecheck --workspace frontend && npm run typecheck --workspace backend"
+    "start": "npm run start --workspace backend"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

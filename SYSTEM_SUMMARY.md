@@ -2,17 +2,17 @@
 
 ## Dataset
 
-Seeded into `backend/data/db.json` and served from memory:
+Seeded into MongoDB (database `mitaoe`) and served straight from the collections:
 
-| Collection   | Rows  |
-| ------------ | ----- |
-| Users        | 493   |
-| Students     | 432 (12 per section) |
-| Teachers     | 60    |
+| Collection       | Rows  |
+| ---------------- | ----- |
+| Users            | 1,045 (1 admin + 180 teachers + 864 students) |
+| Students         | 864 (24 per section) |
+| Teachers         | 180 (one per subject section) |
 | Subject sections | 180 |
-| Enrollments  | 2,160 |
-| Lectures     | 5,401 |
-| Attendance   | ~64,800 |
+| Enrollments      | 4,320 (5 per student) |
+| Lectures         | 5,400 (30 per subject) |
+| Attendance       | 129,600 |
 
 Branches: Computer Engineering, Data Science, AI & ML. Years 1-4, divisions A-C.
 
@@ -44,7 +44,8 @@ Branches: Computer Engineering, Data Science, AI & ML. Years 1-4, divisions A-C.
 - Overview: totals, weekly trend, data density, latest lecture date.
 - Trends and data-integrity views.
 - Branch and roster management: create, edit (including moving a student between sections, which
-  re-enrolls them), delete (cascading enrollments and attendance), paginated 20 per page.
+  re-enrolls them and drops attendance from the old section), delete (cascading enrollments and
+  attendance), paginated 20 per page.
 - Activity log: audit timeline with action filters, free-text search and paging.
 
 ### Cross-cutting
@@ -60,7 +61,7 @@ All routes return JSON. Access is resolved from ids passed by the client (demo-g
 
 | Method | Path | Notes |
 | ------ | ---- | ----- |
-| `GET`  | `/api/health` | Status, uptime, counts, persistence revision |
+| `GET`  | `/api/health` | Status, uptime, MongoDB connection + ping, per-collection counts, latest lecture |
 | `POST` | `/api/auth/login` | `{ email, password }` → `{ user, roleData }` |
 | `GET`  | `/api/search/students?query=&teacherId=` | Name/email search, teacher-scoped when `teacherId` |
 | `GET`  | `/api/search/students?studentId=` | Single student for deep links |
@@ -87,8 +88,13 @@ Write requests are rate limited to 90 per minute per client and method; response
 
 ## Operational notes
 
-- `npm run build` must pass before deploying; it runs `tsc --noEmit` for the frontend then Vite.
-- `npm run typecheck` covers both workspaces.
-- The backend keeps data in memory and flushes atomically to `backend/data/db.json` (250 ms
-  debounce) — back that file up before bulk edits.
-- The audit trail keeps the newest 500 events inside the same file.
+- `npm run dev` starts the managed mongod, the API and the UI together; the API retries the
+  connection for 30 s so it does not matter that mongod boots second.
+- `npm run seed -- --fresh` rebuilds the dataset in about 18 s (bulk inserts in 4,000-document
+  chunks, indexes synced afterwards).
+- The API seeds an empty database on boot, so a fresh clone only needs `npm run dev`.
+- `npm run build` must pass before deploying; it bundles the frontend with Vite.
+- The backend is plain JavaScript ES modules run directly by Node — there is no compile step.
+- For production set `MONGODB_URI` to a durable cluster — `.mongo-data/` is a development-only
+  directory managed by `backend/src/dev-mongo.js` (MongoDB 7.0 LTS).
+- The audit trail is capped at the newest 500 events, enforced on write.

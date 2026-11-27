@@ -15,3 +15,9 @@ backend/data/*.tmp
 
 # OS
 .DS_Store
+.mongo-data/
+.env
+.env.*
+!.env.example
+backend/seed.log
+*.log
