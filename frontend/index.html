@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" class="dark bg-[#080b14]">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MITAOE — Attendance &amp; Academic Intelligence</title>
+    <meta
+      name="description"
+      content="Role-based attendance intelligence for MIT Academy of Engineering: live analytics, predictive trends and instant insight for students, faculty and administrators."
+    />
+    <meta name="theme-color" content="#0a0d16" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&family=Geist+Mono:wght@100..900&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      try {
+        var t = localStorage.getItem('mitaoe_theme');
+        if (!t) {
+          t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        var r = document.documentElement;
+        if (t === 'light') {
+          r.classList.add('light');
+          r.classList.remove('dark');
+          r.style.colorScheme = 'light';
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body class="font-sans antialiased text-foreground">
+    <a href="#content" class="skip-link">Skip to content</a>
+    <div class="app-canvas" aria-hidden="true"></div>
+    <div id="root" class="relative z-10"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

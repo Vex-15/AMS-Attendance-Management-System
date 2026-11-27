@@ -1,486 +1,128 @@
-# System Architecture - MITAOE Attendance & Intelligence System
+# Architecture
 
-## High-Level Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        CLIENT LAYER (Next.js)                   │
-│                                                                   │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐           │
-│  │ Login Page   │  │ Student      │  │ Teacher      │  ┌─────┐  │
-│  │              │  │ Dashboard    │  │ Dashboard    │  │Admin│  │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └─────┘  │
-│                                                                   │
-│  Context API: AuthProvider (state management)                    │
-└─────────────────────────────────────────────────────────────────┘
-                            ↓ (HTTP/REST)
-┌─────────────────────────────────────────────────────────────────┐
-│                     API LAYER (Next.js Routes)                  │
-│                                                                   │
-│  /api/auth/login          → Authentication                      │
-│  /api/student/analytics   → Student analytics                   │
-│  /api/student/simulate    → Attendance simulation               │
-│  /api/teacher/class-analytics → Class performance               │
-│  /api/teacher/mark-attendance → Record attendance               │
-│  /api/search/students     → Student search & filter             │
-└─────────────────────────────────────────────────────────────────┘
-                            ↓
-┌─────────────────────────────────────────────────────────────────┐
-│                    SERVICE LAYER (TypeScript)                   │
-│                                                                   │
-│  Analytics Services                                              │
-│  ├── getAttendanceStats()        - Calculate attendance %       │
-│  ├── calculateClassesNeeded()    - Classes needed solver        │
-│  ├── analyzeTrend()              - Trend detection              │
-│  ├── simulateMissingClasses()    - What-if simulator            │
-│  └── getClassAnalytics()         - Teacher class metrics        │
-│                                                                   │
-│  Search & Filter Services                                        │
-│  ├── searchStudents()            - Student search               │
-│  └── filterAttendanceByStatus()  - Status filtering             │
-└─────────────────────────────────────────────────────────────────┘
-                            ↓
-┌─────────────────────────────────────────────────────────────────┐
-│                    DATA LAYER (In-Memory Database)              │
-│                                                                   │
-│  In-Memory Maps (File-Backed)                                   │
-│  ├── users        (1 Admin + 100+ Students + 12+ Teachers)     │
-│  ├── students     (100+ with branch/year/division)             │
-│  ├── teachers     (12+ with department assignments)            │
-│  ├── subjects     (12 across branches/years)                   │
-│  ├── enrollments  (1000+ student-subject relationships)        │
-│  ├── lectures     (480+ across all subjects)                   │
-│  └── attendance   (48,000+ records with realistic distribution)│
-│                                                                   │
-│  Persistence: data/db.json                                       │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-## Component Architecture
-
-### Frontend Components Structure
+The system is a two-package monorepo: a static React single-page app and a long-running Express
+API that owns all data. Nothing is server-rendered.
 
 ```
-app/
-├── page.tsx (Login)
-├── layout.tsx (Root with Providers)
-├── globals.css (Design tokens & theme)
-│
-├── dashboard/
-│   ├── student/page.tsx
-│   │   └── Features:
-│   │       - Subject tabs with detailed analytics
-│   │       - Classes needed calculator
-│   │       - What-if simulator
-│   │       - Trend analysis display
-│   │       - Status badges (Safe/Warning/At Risk)
-│   │
-│   ├── teacher/page.tsx
-│   │   └── Features:
-│   │       - Multi-subject selector
-│   │       - Student attendance table
-│   │       - Class average & trend chart
-│   │       - Lowest performers list
-│   │       - Daily attendance summary
-│   │
-│   ├── admin/page.tsx
-│   │   └── Features:
-│   │       - System statistics overview
-│   │       - Database entity counts
-│   │       - User management view
-│   │       - System health status
-│   │
-│   └── analytics/page.tsx
-│       └── Features:
-│           - Student search & filter
-│           - Status distribution chart
-│           - Detailed subject analytics
-│           - Export-ready tables
-│
-└── api/
-    ├── auth/login → POST
-    ├── student/analytics → GET
-    ├── student/simulate → POST
-    ├── teacher/class-analytics → GET
-    ├── teacher/mark-attendance → POST
-    └── search/students → GET
-
-components/
-├── ui/ (shadcn/ui components)
-├── providers.tsx (AuthProvider wrapper)
-├── student-nav.tsx (Student sidebar/header)
-├── teacher-nav.tsx (Teacher sidebar/header)
-└── admin-nav.tsx (Admin sidebar/header)
-
-lib/
-├── auth-context.tsx (Auth state management)
-├── db.ts (Database layer & seeding)
-├── services.ts (Analytics & intelligence services)
-└── utils.ts (Utility functions)
+Browser ──▶ frontend (Vite, static bundle)
+               │  fetch('/api/…')
+               ▼
+        Vite dev proxy ──▶ Express API (:4000) ──▶ in-memory maps
+                                              └─▶ backend/data/db.json
 ```
 
-## Data Flow Diagrams
+## Frontend
 
-### Student Login & Dashboard Load
+**Stack** — React 19, React Router 7, TypeScript, Tailwind v4 (PostCSS), Recharts, Radix UI
+primitives, `sonner` for toasts.
 
-```
-┌─────────────┐
-│ User enters │
-│ credentials │
-└──────┬──────┘
-       │
-       ├──→ /api/auth/login (POST)
-       │
-       ├──→ Database.users lookup
-       │
-       ├──→ Validate credentials
-       │
-       └──→ Return user + roleData
-            │
-            ├→ localStorage.setItem('mitaoe_user')
-            │
-            ├→ AuthContext updated
-            │
-            └→ Redirect to /dashboard/student
-                │
-                ├──→ Fetch /api/student/analytics
-                │
-                ├──→ Calculate stats for each subject
-                │
-                ├──→ Perform trend analysis
-                │
-                ├──→ Generate predictions
-                │
-                └──→ Render dashboard with data
-```
+**Entry** — `frontend/index.html` sets up the theme (a tiny inline script reads
+`localStorage.mitaoe_theme` before first paint), loads the Geist font pair from Google Fonts and
+mounts `#root`. `src/main.tsx` renders `<App />` inside `StrictMode`.
 
-### Attendance Analytics Calculation
+**Routing** — `src/App.tsx` declares every route inside a `BrowserRouter`:
 
-```
-Request: GET /api/student/analytics?studentId=X
+| Path                      | Screen            | Guard                                                |
+| ------------------------- | ----------------- | ---------------------------------------------------- |
+| `/`                       | `Login`           | redirects to the role dashboard when already signed in |
+| `/dashboard/student`      | Student dashboard | student only                                         |
+| `/dashboard/student/report` | Printable report | student only                                        |
+| `/dashboard/teacher`      | Class analytics   | teacher only                                         |
+| `/dashboard/admin`        | Admin console     | admin only (`?tab=overview\|trends\|data\|branches\|activity`) |
+| `/dashboard/analytics`    | Student explorer  | student or teacher (`?student=<id>` deep links)      |
+| `/dashboard/leaderboard`  | Leaderboard       | student or teacher                                   |
+| `*`                       | —                 | redirect to `/`                                      |
 
-1. Get all attendance records for student
-   │
-   ├─ Filter by subject (if needed)
-   │
-   ├─ Count: present, absent, total
-   │
-   └─ Calculate percentage = (present/total) * 100
+Every guard runs client-side in a `useEffect` that reads `localStorage` (`mitaoe_user`,
+`mitaoe_roleData`) from `lib/auth-context.tsx` and calls `navigate('/')` on mismatch.
 
-2. Determine status
-   │
-   ├─ If < 75%  → At Risk (Red)
-   ├─ If 75-85% → Warning (Yellow)
-   └─ If > 85%  → Safe (Green)
+**Styling** — one stylesheet, `src/index.css`: design tokens in `:root`, a `dark` custom variant
+bound to the `.dark` class, and a large `html.light` block that remaps the dark-first palette for
+light mode. Floating surfaces (dialogs, menus, popovers, tooltips) use `.popover-surface` so they
+stay opaque over the glass cards.
 
-3. Calculate classes needed
-   │
-   └─ Solve: (present + x) / (total + x) = 0.75
-              for x ≥ 0
+**Reusable pieces** — `components/ui-kit.tsx` holds `Panel`, `StatCard`, `Meter`, `ProgressRing`,
+`StatusPill`, `TrendChip`, `SectionHeader`, `EmptyState`, `Segmented` and the chart axis ticks.
+`components/ui/` is the shadcn-style primitive kit.
 
-4. Analyze trend
-   │
-   ├─ Get last 5 lectures for subject
-   ├─ Get previous 5 lectures
-   ├─ Calculate attendance rate for each
-   └─ Detect: improving/declining/stable
+## Backend
 
-5. Generate prediction
-   │
-   └─ Apply trend to current status
-      for estimated future percentage
+**Stack** — Express 4, TypeScript executed by `tsx` (no build step), Node's `fs` and `crypto`.
 
-Response: Full analytics with all metrics
-```
+**Entry** — `backend/src/index.ts`:
 
-### What-If Simulation
+1. `express.json()` body parsing and security headers (`nosniff`, `DENY` framing, referrer policy,
+   permissions policy, COOP).
+2. `X-Request-Id` on every response.
+3. Rate limiting for API writes only: 90 requests per rolling minute per `ip:method`, answered with
+   `429` and `Retry-After` when exceeded; headers `X-RateLimit-*` on every write.
+4. Routers, then a JSON `404` for unknown `/api/*` paths.
+5. In production the built `frontend/dist` is served statically with an SPA fallback, so one
+   process serves the whole product.
+6. A central error handler logs and returns `500 { error: 'Internal server error' }`; every async
+   route is wrapped by `asyncRoute()` so rejected promises reach it.
 
-```
-Request: POST /api/student/simulate
-Body: { studentId, subjectId, classesToMiss }
+**Routers** (`backend/src/routes/`) are grouped by audience rather than one file per endpoint:
 
-1. Get current attendance stats
-   │
-   └─ present, total, percentage
+| Mount             | File          | Endpoints                                                                 |
+| ----------------- | ------------- | ------------------------------------------------------------------------- |
+| `/api/health`     | `health.ts`   | `GET /` — status, uptime, counts, persistence state                       |
+| `/api/auth`       | `auth.ts`     | `POST /login`                                                              |
+| `/api/search`     | `search.ts`   | `GET /students?query=&teacherId=` · `GET /students?studentId=`             |
+| `/api/leaderboard`| `leaderboard.ts` | `GET /?branch=&year=&division=&subjectId=&teacherId=`                   |
+| `/api/admin`      | `admin.ts`    | `GET /overview` · `GET /audit` · `GET|POST|PATCH|DELETE /students`         |
+| `/api/student`    | `student.ts`  | `GET /analytics?studentId=` · `POST /simulate`                            |
+| `/api/teacher`    | `teacher.ts`  | `GET /class-analytics` · `GET /lecture-attendance` · `GET|POST /lectures` · `POST /mark-attendance` · `GET /student-attendance` |
 
-2. Simulate missing N classes
-   │
-   ├─ new_total = total + classesToMiss
-   │
-   └─ new_percentage = present / new_total * 100
+`routes/helpers.ts` provides `q()` (string-only query parsing), `fail()` (JSON error with status)
+and `asyncRoute()`.
 
-3. Check target achievement
-   │
-   └─ willReachTarget = (new_percentage >= 75)
+## Data layer
 
-Response: { currentPercentage, predictedPercentage, willReachTarget }
-```
+`backend/src/db.ts` holds the model (`User`, `Student`, `Teacher`, `Subject`, `Enrollment`,
+`Lecture`, `Attendance`, `AuditEntry`) and a singleton of `Map`s on `globalThis`, so a dev-server
+reload never duplicates state.
 
-## Authentication Flow
+- **Loading** — on boot the file at `backend/data/db.json` is parsed and dates revived; if it is
+  missing or missing required collections, the deterministic seed runs instead.
+- **Persistence** — every mutation calls `saveDB()`, which debounces a 250 ms atomic write
+  (temp file + rename) so bursts of writes cost one disk hit.
+- **Isolation** — the API reads whole collections into memory; there is no per-request query
+  language to assemble, so handlers stay simple and typed.
 
-```
-┌─────────────────────────────────────────────────────┐
-│                  LOGIN PROCESS                      │
-├─────────────────────────────────────────────────────┤
-│                                                     │
-│  1. User enters email & password                   │
-│     └─ Submit to /api/auth/login (POST)           │
-│                                                     │
-│  2. Backend validation                            │
-│     └─ Find user by email + password             │
-│                                                     │
-│  3. Success                                       │
-│     ├─ Get roleData (student/teacher/teacher)     │
-│     └─ Return { user, roleData }                  │
-│                                                     │
-│  4. Frontend storage                              │
-│     ├─ localStorage.setItem('mitaoe_user')       │
-│     ├─ localStorage.setItem('mitaoe_roleData')   │
-│     └─ Update AuthContext                        │
-│                                                     │
-│  5. Navigation                                    │
-│     ├─ If student → /dashboard/student           │
-│     ├─ If teacher → /dashboard/teacher           │
-│     └─ If admin → /dashboard/admin               │
-│                                                     │
-│  LOGOUT PROCESS                                    │
-│  ├─ Clear localStorage                           │
-│  ├─ Clear AuthContext                            │
-│  └─ Redirect to / (login page)                   │
-│                                                     │
-└─────────────────────────────────────────────────────┘
-```
+`backend/src/indexes.ts` derives lookup maps (`enrollmentsByStudent`, `enrollmentsBySubject`,
+`lectureSubject`, …) once per database `revision` and rebuilds when a mutation bumps it — that keeps
+analytics O(n) instead of repeatedly scanning the attendance map.
 
-## Database Schema Details
+`backend/src/services.ts` contains the domain maths: per-subject attendance statistics, classes
+needed to reach 75%, trend estimation, class averages, missing-class simulation, and search.
 
-### Users Table
-```sql
-CREATE TABLE users (
-  id: string PRIMARY KEY,
-  name: string NOT NULL,
-  email: string UNIQUE NOT NULL,
-  password: string NOT NULL,
-  role: 'student' | 'teacher' | 'admin',
-  createdAt: Date
-);
-```
+`backend/src/audit.ts` resolves an actor (user, teacher or student id) and appends a capped,
+newest-500 trail entry for sign-ins, failed sign-ins, roster changes, attendance marking and lecture
+creation.
 
-### Students Table
-```sql
-CREATE TABLE students (
-  id: string PRIMARY KEY,
-  userId: string FOREIGN KEY → users(id),
-  branch: string ('Computer Engineering' | 'Data Science' | 'AI & ML'),
-  year: number (1-4),
-  division: string ('A' | 'B' | 'C')
-);
-```
+## Request lifecycle example
 
-### Teachers Table
-```sql
-CREATE TABLE teachers (
-  id: string PRIMARY KEY,
-  userId: string FOREIGN KEY → users(id),
-  department: string,
-  subjects: string[] (subject IDs)
-);
-```
+`POST /api/teacher/mark-attendance` with `{ lectureId, attendanceData, teacherId }`:
 
-### Subjects Table
-```sql
-CREATE TABLE subjects (
-  id: string PRIMARY KEY,
-  name: string NOT NULL,
-  code: string UNIQUE NOT NULL,
-  teacherId: string FOREIGN KEY → teachers(id),
-  branch: string,
-  year: number
-);
-```
+1. Rate-limit middleware counts the write.
+2. `teacher.ts` validates the body and resolves the lecture (404 if unknown).
+3. Enrollment indexes decide which student ids may be marked; unknown ids are counted as skipped.
+4. Attendance rows are upserted as `attendance-<studentId>-<lectureId>` (idempotent by construction).
+5. `saveDB()` persists, `recordAudit()` appends the trail entry, and the response reports
+   `markedCount` / `skippedCount`.
 
-### Enrollments Table
-```sql
-CREATE TABLE enrollments (
-  id: string PRIMARY KEY,
-  studentId: string FOREIGN KEY → students(id),
-  subjectId: string FOREIGN KEY → subjects(id),
-  enrolledAt: Date,
-  UNIQUE(studentId, subjectId)
-);
-```
+## Build and deployment
 
-### Lectures Table
-```sql
-CREATE TABLE lectures (
-  id: string PRIMARY KEY,
-  subjectId: string FOREIGN KEY → subjects(id),
-  date: Date,
-  lectureNumber: number
-);
-```
+- Development: `npm run dev` starts `tsx watch` on :4000 and Vite on :3000, which proxies `/api`.
+- Production: `npm run build` typechecks and emits `frontend/dist`; `npm start` runs the API, which
+  serves that directory plus the SPA fallback on :4000. Set `PORT` to change the port.
+- The dataset lives on disk under `backend/data/`, so it must be a writable, persistent volume.
 
-### Attendance Table
-```sql
-CREATE TABLE attendance (
-  id: string PRIMARY KEY,
-  studentId: string FOREIGN KEY → students(id),
-  lectureId: string FOREIGN KEY → lectures(id),
-  status: 'present' | 'absent',
-  markedAt: Date,
-  UNIQUE(studentId, lectureId)
-);
-```
+## Known limitations
 
-## API Response Types
-
-### Student Analytics Response
-```typescript
-{
-  analytics: [
-    {
-      subjectId: string;
-      subjectName: string;
-      subjectCode: string;
-      stats: {
-        totalLectures: number;
-        totalPresent: number;
-        totalAbsent: number;
-        percentage: number;
-        status: 'safe' | 'warning' | 'at-risk';
-        statusLabel: string;
-        statusColor: string;
-      };
-      classesNeeded: {
-        classesNeeded: number;
-        message: string;
-      };
-      trend: {
-        estimatedPercentage: number;
-        trend: 'improving' | 'declining' | 'stable';
-        trendMessage: string;
-      };
-    }
-  ]
-}
-```
-
-### Class Analytics Response
-```typescript
-{
-  subjectId: string;
-  subjectName: string;
-  subjectCode: string;
-  totalStudents: number;
-  classAverage: number;
-  lowestPerformers: StudentStats[];
-  dailyAttendance: DailyAttendance[];
-  recentLectures: number;
-}
-```
-
-## Performance Considerations
-
-### Data Retrieval
-- **Search**: Limited to 20 results for performance
-- **Analytics**: Computed on-demand with caching via React Query (future enhancement)
-- **Filtering**: Done in-memory for speed
-
-### UI Optimization
-- **Lazy Loading**: Dashboards load analytics asynchronously
-- **Component Splitting**: Separate components for each dashboard section
-- **Recharts**: Efficient charting with ResponsiveContainer
-
-### Database
-- **In-Memory Storage**: O(1) lookups via Maps
-- **Indexes**: Keys optimized for common queries
-- **Batch Operations**: Attendance marking supports bulk updates
-
-## Security Architecture
-
-### Current Implementation (Demo)
-- Session management via localStorage
-- No encryption for demo passwords
-- Client-side validation only
-
-### Production Recommendations
-```
-1. Authentication
-   ├─ Hash passwords with bcrypt
-   ├─ Implement JWT tokens
-   └─ Use HTTP-only secure cookies
-
-2. Authorization
-   ├─ Row-Level Security (RLS) policies
-   ├─ Role-based access control (RBAC)
-   └─ API endpoint guards
-
-3. Data Protection
-   ├─ HTTPS/TLS encryption
-   ├─ CORS configuration
-   ├─ Parameterized queries
-   └─ Input validation & sanitization
-
-4. Audit Logging
-   ├─ Track all attendance changes
-   ├─ Log admin actions
-   └─ Compliance reporting
-```
-
-## Scalability Path
-
-### Current Limitations
-- Single-process in-memory database
-- No horizontal scaling
-- File-based persistence for single instance
-
-### Growth Path
-```
-Phase 1 (Current)
-└─ In-memory with file persistence
-   Supports: 1000 concurrent users
-
-Phase 2 (PostgreSQL)
-├─ Migrate to relational database
-├─ Add connection pooling
-└─ Supports: 10,000 concurrent users
-
-Phase 3 (Distributed)
-├─ Microservices architecture
-├─ Caching layer (Redis)
-├─ Message queues (Bull/Kafka)
-└─ Supports: 100,000+ concurrent users
-
-Phase 4 (Advanced Analytics)
-├─ ML-based predictions
-├─ Real-time analytics
-└─ Distributed data processing
-```
-
-## Technology Rationale
-
-| Component | Choice | Reason |
-|-----------|--------|--------|
-| Framework | Next.js | SSR/SSG, API routes, excellent DX |
-| Styling | Tailwind CSS | Utility-first, responsive, customizable |
-| UI Libs | shadcn/ui | Accessible, customizable, production-ready |
-| Charts | Recharts | React-native, responsive, simple API |
-| State | Context API | Simple for demo, scalable with Redux |
-| Database | In-Memory Maps | Fast, simple, file-backed for persistence |
-| Auth | Custom | Transparent, suitable for educational project |
-
-## Future Enhancements
-
-1. **Real Database Integration**: PostgreSQL with Prisma ORM
-2. **Advanced Caching**: Redis for session & data caching
-3. **Message Queues**: Bull for async notifications
-4. **ML Integration**: TensorFlow.js for better predictions
-5. **Mobile App**: React Native for iOS/Android
-6. **Real-time Updates**: WebSockets for live attendance
-7. **Advanced Reporting**: PDF export, scheduled reports
-8. **API Documentation**: OpenAPI/Swagger specs
-9. **Testing**: Jest + React Testing Library
-10. **Monitoring**: Sentry for error tracking
-
----
-
-**Designed for clarity, scalability, and production readiness.**
+- Authentication is demo-grade: the password is stored in plain text and compared directly, and the
+  client stores the session in `localStorage`. APIs trust the ids sent by the client.
+- Because the frontend is client-rendered, first paint waits for the JS bundle (a single ~1 MB
+  chunk, no code splitting yet).
+- The audit trail keeps the newest 500 entries in the same JSON file as the dataset.
